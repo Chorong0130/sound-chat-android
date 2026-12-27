@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 검정색 둥근 사각형 배경 -->
+    <path
+        android:fillColor="#05080A"
+        android:pathData="
+            M24,0
+            L84,0
+            C97.25,0 108,10.75 108,24
+            L108,84
+            C108,97.25 97.25,108 84,108
+            L24,108
+            C10.75,108 0,97.25 0,84
+            L0,24
+            C0,10.75 10.75,0 24,0
+            Z" />
+
+    <!-- 말풍선 외곽의 은은한 발광 효과 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#23CCFF"
+        android:strokeAlpha="0.10"
+        android:strokeWidth="7"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="
+            M31,22
+            L77,22
+            C84.18,22 90,27.82 90,35
+            L90,66
+            C90,73.18 84.18,79 77,79
+            L48,79
+            L33,91
+            L33,79
+            L31,79
+            C23.82,79 18,73.18 18,66
+            L18,35
+            C18,27.82 23.82,22 31,22
+            Z" />
+
+    <!-- 말풍선 내부 패널 -->
+    <path
+        android:fillColor="#0B1114"
+        android:strokeColor="#1B3B46"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="
+            M31,22
+            L77,22
+            C84.18,22 90,27.82 90,35
+            L90,66
+            C90,73.18 84.18,79 77,79
+            L48,79
+            L33,91
+            L33,79
+            L31,79
+            C23.82,79 18,73.18 18,66
+            L18,35
+            C18,27.82 23.82,22 31,22
+            Z" />
+
+    <!-- 오실로스코프 수평 그리드 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1B3B46"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="0.7"
+        android:pathData="
+            M26,34 L82,34
+            M26,42 L82,42
+            M26,50 L82,50
+            M26,58 L82,58
+            M26,66 L82,66" />
+
+    <!-- 오실로스코프 수직 그리드 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1B3B46"
+        android:strokeAlpha="0.40"
+        android:strokeWidth="0.7"
+        android:pathData="
+            M30,30 L30,70
+            M42,30 L42,70
+            M54,30 L54,70
+            M66,30 L66,70
+            M78,30 L78,70" />
+
+    <!-- 파형의 넓은 외부 발광 효과 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="10"
+        android:strokeAlpha="0.10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M26,50
+            L30,50
+            C34,50 35,41 39,41
+            C43,41 44,63 48,63
+            C52,63 53,30 57,30
+            C61,30 62,70 66,70
+            C70,70 71,42 75,42
+            C79,42 79,50 82,50">
+
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="50"
+                android:endX="82"
+                android:endY="50"
+                android:startColor="#23CCFF"
+                android:centerColor="#59FFF5"
+                android:endColor="#44FF98" />
+        </aapt:attr>
+
+    </path>
+
+    <!-- 파형의 내부 발광 효과 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="6"
+        android:strokeAlpha="0.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M26,50
+            L30,50
+            C34,50 35,41 39,41
+            C43,41 44,63 48,63
+            C52,63 53,30 57,30
+            C61,30 62,70 66,70
+            C70,70 71,42 75,42
+            C79,42 79,50 82,50">
+
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="50"
+                android:endX="82"
+                android:endY="50"
+                android:startColor="#23CCFF"
+                android:centerColor="#59FFF5"
+                android:endColor="#44FF98" />
+        </aapt:attr>
+
+    </path>
+
+    <!-- 시안에서 민트와 네온 그린으로 이어지는 메인 파형 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M26,50
+            L30,50
+            C34,50 35,41 39,41
+            C43,41 44,63 48,63
+            C52,63 53,30 57,30
+            C61,30 62,70 66,70
+            C70,70 71,42 75,42
+            C79,42 79,50 82,50">
+
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="50"
+                android:endX="82"
+                android:endY="50"
+                android:startColor="#23CCFF"
+                android:centerColor="#59FFF5"
+                android:endColor="#44FF98" />
+        </aapt:attr>
+
+    </path>
+
+    <!-- 좌측 신호 시작점 -->
+    <path
+        android:fillColor="#23CCFF"
+        android:pathData="
+            M26,48
+            A2,2 0,1 1,26,52
+            A2,2 0,1 1,26,48
+            Z" />
+
+    <!-- 우측 신호 종료점 -->
+    <path
+        android:fillColor="#44FF98"
+        android:pathData="
+            M82,48
+            A2,2 0,1 1,82,52
+            A2,2 0,1 1,82,48
+            Z" />
+
+    <!-- 우측 상단 로컬 신호 상태 표시등 -->
+    <path
+        android:fillColor="#44FF98"
+        android:fillAlpha="0.15"
+        android:pathData="
+            M82,10
+            A7,7 0,1 1,82,24
+            A7,7 0,1 1,82,10
+            Z" />
+
+    <path
+        android:fillColor="#44FF98"
+        android:pathData="
+            M82,14
+            A3,3 0,1 1,82,20
+            A3,3 0,1 1,82,14
+            Z" />
+
+</vector>

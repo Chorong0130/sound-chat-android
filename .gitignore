@@ -1,0 +1,26 @@
+# Gradle 캐시 및 빌드 산출물
+.gradle/
+build/
+
+# 로컬 Android SDK 설정
+local.properties
+
+# Android Studio 및 IntelliJ IDEA 설정
+*.iml
+.idea/
+
+# 네이티브 빌드 캐시
+.cxx/
+.externalNativeBuild/
+
+# 운영체제 임시 파일
+.DS_Store
+Thumbs.db
+
+# 패키징 산출물
+*.apk
+*.aab
+
+# 서명 키
+*.jks
+*.keystore
