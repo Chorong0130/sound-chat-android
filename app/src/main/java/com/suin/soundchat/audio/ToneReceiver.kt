@@ -30,7 +30,7 @@ class ToneReceiver(
         private const val FALLBACK_RATE = 44100
         private const val CHUNK_SIZE = 2048
         private const val FFT_SIZE = 4096
-        private const val RING_SECONDS = 19
+        private const val RING_SECONDS = 124
 
         private const val STATUS_WAITING = "수신 대기 중"
         private const val STATUS_RECEIVING = "데이터 수신 중"
@@ -312,7 +312,7 @@ class ToneReceiver(
                     continue
                 }
 
-                // 최근 19초 분량의 PCM을 유지한다.
+                // 최근 124초 분량의 PCM을 유지한다.
                 if (size + count > ring.size) {
                     ring.copyInto(
                         destination = ring,
@@ -441,7 +441,7 @@ class ToneReceiver(
                     } else {
                         maxOf(
                             0,
-                            size - ceil(0.72 * rate).toInt()
+                            size - ceil(1.15 * rate).toInt()
                         )
                     }
                 ).coerceAtLeast(0)

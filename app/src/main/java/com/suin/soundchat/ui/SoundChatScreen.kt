@@ -400,6 +400,7 @@ private fun ModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val accent = if (mode == ModemModes.ROBUST) NeonGreen else Cyan
     val shape = RoundedCornerShape(12.dp)
 
     Column(
@@ -410,14 +411,14 @@ private fun ModeCard(
             )
             .border(
                 1.dp,
-                if (selected) Cyan else Outline,
+                if (selected) accent else Outline,
                 shape
             )
             .clickable(
                 enabled = enabled,
                 onClick = onClick
             )
-            .padding(12.dp),
+            .padding(horizontal = 7.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
@@ -429,15 +430,15 @@ private fun ModeCard(
                 modifier = Modifier
                     .size(8.dp)
                     .background(
-                        color = if (selected) Cyan else Outline,
+                        color = if (selected) accent else Outline,
                         shape = RoundedCornerShape(50)
                     )
             )
 
             Text(
                 text = mode.label,
-                color = if (selected) Cyan else TextPrimary,
-                fontSize = 13.sp,
+                color = if (selected) accent else TextPrimary,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -446,16 +447,16 @@ private fun ModeCard(
             text = mode.bandText,
             color = TextMuted,
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp
+            fontSize = 10.sp
         )
 
         Text(
-            text = if (mode.key == ModemModes.AUDIBLE.key) {
-                "안정적인 가청 신호"
-            } else {
-                "귀에 덜 들리는 신호"
+            text = when (mode) {
+                ModemModes.ROBUST -> "잔향·잡음에 강한 추천 모드"
+                ModemModes.AUDIBLE -> "가벼운 가청 신호"
+                else -> "귀에 덜 들리는 신호"
             },
-            color = TextMuted,
+            color = if (mode == ModemModes.ROBUST) NeonGreen else TextMuted,
             fontSize = 11.sp,
             lineHeight = 16.sp
         )
@@ -777,12 +778,10 @@ private fun ReceivedMessageBubble(
 
     val shape = RoundedCornerShape(12.dp)
 
-    val modeColor = if (
-        bubble.modeKey == ModemModes.HIGH.key
-    ) {
-        Mint
-    } else {
-        Cyan
+    val modeColor = when (bubble.modeKey) {
+        ModemModes.ROBUST.key -> NeonGreen
+        ModemModes.HIGH.key -> Mint
+        else -> Cyan
     }
 
     Column(

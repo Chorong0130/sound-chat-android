@@ -19,7 +19,7 @@ class ModemException(
 ) : IllegalArgumentException(code)
 
 /**
- * 16-MFSK 모뎀의 주파수 대역 및 심볼 설정.
+ * MFSK 모뎀의 주파수 대역 및 심볼 설정.
  */
 class ModemMode(
     val key: String,
@@ -30,6 +30,12 @@ class ModemMode(
     val tones: IntArray,
     val symbolMs: Int,
     val bitsPerSymbol: Int = 4,
+    val guardRatio: Double = 0.0,
+    val detectStartRatio: Double = 0.12,
+    val detectEndRatio: Double = 0.12,
+    val preamble: IntArray? = null,
+    val repetition: Int = 1,
+    val maxSyncMisses: Int = 2,
 ) {
 
     /**
@@ -38,6 +44,10 @@ class ModemMode(
      *
      * 웹앱 modem.js의 profile.duration()과 동일하다.
      */
+    fun symbolCount(bytes: Int): Int =
+        if (repetition > 1) 34 + 3 * (((bytes + 2) * 8 + 2) / 3)
+        else 24 + 2 * bytes
+
     fun durationSeconds(
         bytes: Int,
         rate: Int = 48000
@@ -46,7 +56,7 @@ class ModemMode(
             rate * symbolMs / 1000.0
         )
 
-        return (24 + 2 * bytes) *
+        return symbolCount(bytes) *
             samplesPerSymbol.toDouble() / rate
     }
 
@@ -55,7 +65,7 @@ class ModemMode(
      */
     val bandText: String
         get() = when (key) {
-            "audible" -> "1.2 – 4.0 kHz"
+            "robust", "audible" -> "1.2 – 4.0 kHz"
             "high" -> "17.5 – 19.5 kHz"
             else -> "${bandLow / 1000.0} – ${bandHigh / 1000.0} kHz"
         }
@@ -64,9 +74,18 @@ class ModemMode(
 /**
  * 웹앱 modem.js의 MODES에 대응하는 모드 정의.
  *
- * 검출 순서는 반드시 가청 모드, 고주파 모드 순서로 유지한다.
+ * 검출 순서는 반드시 안정 모드, 가청 모드, 고주파 모드 순서로 유지한다.
  */
 object ModemModes {
+
+    val ROBUST = ModemMode(
+        key = "robust", label = "안정 모드", id = 3,
+        bandLow = 1200.0, bandHigh = 4000.0,
+        tones = IntArray(8) { 1320 + 340 * it },
+        symbolMs = 60, bitsPerSymbol = 3, guardRatio = 0.30,
+        detectStartRatio = 0.33, detectEndRatio = 0.33,
+        preamble = Modem.ROBUST_PREAMBLE, repetition = 3, maxSyncMisses = 3
+    )
 
     val AUDIBLE: ModemMode = ModemMode(
         key = "audible",
@@ -95,6 +114,7 @@ object ModemModes {
     )
 
     val ALL: List<ModemMode> = listOf(
+        ROBUST,
         AUDIBLE,
         HIGH
     )
@@ -132,7 +152,7 @@ data class ModemResult(
 )
 
 /**
- * Sound Chat 16-MFSK 음향 모뎀.
+ * Sound Chat MFSK 음향 모뎀.
  *
  * 웹앱 sound-chat.pages.dev의 modem.js를
  * 순수 Kotlin/JVM으로 포팅한 구현이다.
@@ -148,8 +168,9 @@ data class ModemResult(
  * [CRC 상위 바이트 1B]
  * [CRC 하위 바이트 1B]
  *
- * 각 바이트는 상위 니블, 하위 니블 순서로
- * 두 개의 16-MFSK 심볼로 변환한다.
+ * 안정 모드는 헤더와 본문+CRC를 각각 3비트씩 묶어 세 번 전송한다.
+ * 기존 모드의 각 바이트는 상위 니블, 하위 니블 순서로
+ * 두 개의 MFSK 심볼로 변환한다.
  */
 object Modem {
 
@@ -163,6 +184,10 @@ object Modem {
         7, 3, 12, 8
     )
 
+    val ROBUST_PREAMBLE = intArrayOf(
+        1, 6, 1, 6, 1, 6, 1, 6, 4, 3, 2, 5, 7, 0, 5, 2
+    )
+
     private const val MAX_CODE_POINTS = 60
     private const val MAX_BODY_BYTES = 240
 
@@ -174,14 +199,11 @@ object Modem {
     private const val PREAMBLE_SYMBOLS = 16
     private const val HEADER_SYMBOLS = 4
     private const val FRAME_OVERHEAD_BYTES = 4
-    private const val FRAME_OVERHEAD_SYMBOLS = 24
 
     private const val SIGNAL_AMPLITUDE = 0.88
     private const val EDGE_RATIO = 0.09
-    private const val DETECTOR_PAD_RATIO = 0.12
     private const val MIN_SIGNAL_ENERGY = 1e-12
     private const val SYNC_POWER_THRESHOLD = 0.07
-    private const val MAX_SYNC_MISSES = 2
 
     /**
      * CRC-16/CCITT-FALSE.
@@ -431,18 +453,74 @@ object Modem {
         )
     }
 
-    /**
-     * 프레임을 16-MFSK 심볼 배열로 변환한다.
-     *
-     * 프리앰블 16개를 먼저 배치한 뒤
-     * 각 바이트의 상위 니블과 하위 니블을 순서대로 추가한다.
-     *
-     * 전체 심볼 수:
-     * 16 + 2 * frame.size
-     */
-    fun frameToSymbols(
-        frame: ByteArray
-    ): IntArray {
+    /** MSB부터 3비트씩 묶고 블록 마지막의 부족한 비트는 0으로 채운다. */
+    fun bytesToSymbols(bytes: ByteArray): IntArray {
+        val out = IntArray((bytes.size * 8 + 2) / 3)
+        var acc = 0
+        var bits = 0
+        var i = 0
+        for (byte in bytes) {
+            acc = (acc shl 8) or (byte.toInt() and 255)
+            bits += 8
+            while (bits >= 3) {
+                bits -= 3
+                out[i++] = (acc ushr bits) and 7
+            }
+            acc = acc and ((1 shl bits) - 1)
+        }
+        if (bits > 0) out[i] = (acc shl (3 - bits)) and 7
+        return out
+    }
+
+    fun symbolsToBytes(symbols: IntArray): ByteArray {
+        val out = ByteArray(symbols.size * 3 / 8)
+        var acc = 0
+        var bits = 0
+        var i = 0
+        for (symbol in symbols) {
+            acc = (acc shl 3) or symbol
+            bits += 3
+            if (bits >= 8) {
+                bits -= 8
+                out[i++] = (acc ushr bits).toByte()
+                acc = acc and ((1 shl bits) - 1)
+            }
+        }
+        return out
+    }
+
+    internal fun vote(
+        a: Pair<Int, Double>, b: Pair<Int, Double>, c: Pair<Int, Double>
+    ): Pair<Int, Double> {
+        if (a.first >= 0 && (a.first == b.first || a.first == c.first)) return a
+        if (b.first >= 0 && b.first == c.first) return b
+        var best = -1 to 0.0
+        for (v in listOf(a, b, c)) {
+            if (v.first >= 0 && (best.first < 0 || v.second > best.second)) best = v
+        }
+        return best
+    }
+
+    private fun votedBlock(
+        offset: Int, count: Int, read: (Int) -> Pair<Int, Double>
+    ): ByteArray? {
+        val width = (count * 8 + 2) / 3
+        val symbols = IntArray(width)
+        for (i in symbols.indices) {
+            val j = offset + i
+            val symbol = vote(read(j), read(j + width), read(j + 2 * width)).first
+            if (symbol < 0) return null
+            symbols[i] = symbol
+        }
+        return symbolsToBytes(symbols)
+    }
+
+    fun frameToSymbols(frame: ByteArray, mode: ModemMode = ModemModes.AUDIBLE): IntArray {
+        if (mode.repetition > 1) {
+            val h = bytesToSymbols(frame.copyOfRange(0, 2))
+            val p = bytesToSymbols(frame.copyOfRange(2, frame.size))
+            return ROBUST_PREAMBLE + h + h + h + p + p + p
+        }
         val symbols = IntArray(
             PREAMBLE.size + frame.size * 2
         )
@@ -470,7 +548,7 @@ object Modem {
     }
 
     /**
-     * 16-MFSK 심볼을 모노 Float32 PCM 파형으로 합성한다.
+     * MFSK 심볼을 모노 Float32 PCM 파형으로 합성한다.
      *
      * 각 심볼은 독립적인 사인파로 생성한다.
      * 심볼의 처음과 끝에는 9% 코사인 엔벌로프를 적용한다.
@@ -496,7 +574,8 @@ object Modem {
             n * symbols.size
         )
 
-        val edgeSamples = EDGE_RATIO * n
+        val active = n - floor(mode.guardRatio * n).toInt()
+        val edgeSamples = EDGE_RATIO * active
 
         for (i in symbols.indices) {
             val symbol = symbols[i]
@@ -507,11 +586,11 @@ object Modem {
 
             val base = i * n
 
-            for (j in 0 until n) {
+            for (j in 0 until active) {
                 val edge = minOf(
                     1.0,
                     j / edgeSamples,
-                    (n - 1 - j) / edgeSamples
+                    (active - 1 - j) / edgeSamples
                 )
 
                 val envelope = 0.5 -
@@ -531,7 +610,7 @@ object Modem {
     /**
      * 문자열을 전송 가능한 모노 Float32 PCM 파형으로 변환한다.
      *
-     * 문자열 → UTF-8 프레임 → 16-MFSK 심볼 → PCM
+     * 문자열 → UTF-8 프레임 → MFSK 심볼 → PCM
      */
     fun encodeTextToSamples(
         text: String,
@@ -543,7 +622,7 @@ object Modem {
             mode = mode
         )
 
-        val symbols = frameToSymbols(frame)
+        val symbols = frameToSymbols(frame, mode)
 
         return synthesize(
             symbols = symbols,
@@ -556,7 +635,7 @@ object Modem {
      * PCM 배열에서 Sound Chat 프레임을 검출하고 복원한다.
      *
      * 웹앱 modem.js의 decodeSamples()와 동일하게
-     * 가청 모드부터 검사한 뒤 고주파 모드를 검사한다.
+     * 안정, 가청, 고주파 순으로 검사한다.
      *
      * 검출 과정:
      *
@@ -581,7 +660,7 @@ object Modem {
              * 나이퀴스트 조건을 만족하지 않는 모드는
              * 웹앱과 동일하게 건너뛴다.
              *
-             * 44100 Hz는 두 모드 모두 검출 가능하다.
+             * 44100 Hz는 세 모드 모두 검출 가능하다.
              */
             if (rate <= 2.0 * mode.bandHigh) {
                 continue
@@ -593,6 +672,8 @@ object Modem {
                 mode = mode
             )
 
+            val robust = mode.repetition > 1
+            val preamble = mode.preamble ?: PREAMBLE
             val n = detector.n
 
             /*
@@ -611,14 +692,14 @@ object Modem {
                 var hits = 0
                 var power = 0.0
 
-                for (i in PREAMBLE.indices) {
+                for (i in preamble.indices) {
                     val (symbol, normalizedPower) =
                         detector.tone(
                             position + i * n
                         )
 
                     if (
-                        symbol == PREAMBLE[i] &&
+                        symbol == preamble[i] &&
                         normalizedPower >
                         SYNC_POWER_THRESHOLD
                     ) {
@@ -629,12 +710,12 @@ object Modem {
                     /*
                      * 웹앱과 동일한 조기 탈출 조건.
                      *
-                     * 불일치가 2개를 초과하면
+                     * 불일치가 모드별 허용치를 초과하면
                      * 현재 위치는 동기화 후보에서 제외한다.
                      */
                     if (
                         i + 1 - hits >
-                        MAX_SYNC_MISSES
+                        mode.maxSyncMisses
                     ) {
                         return 0.0
                     }
@@ -686,11 +767,11 @@ object Modem {
                 /*
                  * 프리앰블 이후의 데이터 심볼을 읽는다.
                  */
-                fun read(index: Int): Int {
+                fun read(index: Int): Pair<Int, Double> {
                     return detector.tone(
                         start +
                             (PREAMBLE_SYMBOLS + index) * n
-                    ).first
+                    )
                 }
 
                 /*
@@ -701,8 +782,8 @@ object Modem {
                  */
                 fun byteAt(index: Int): Int {
                     return (
-                        read(index * 2) shl 4
-                    ) or read(index * 2 + 1)
+                        read(index * 2).first shl 4
+                    ) or read(index * 2 + 1).first
                 }
 
                 /*
@@ -715,96 +796,34 @@ object Modem {
                     14 * n +
                     hop
 
-                /*
-                 * 프리앰블 16심볼과 헤더 4심볼이
-                 * 모두 수신되었는지 확인한다.
-                 */
-                if (
-                    start +
-                    (PREAMBLE_SYMBOLS + HEADER_SYMBOLS) * n >
-                    samples.size
-                ) {
-                    result = fail(
-                        error = "INCOMPLETE",
-                        mode = mode
-                    )
-
+                val headerWidth = if (robust) 18 else HEADER_SYMBOLS
+                if (start + (PREAMBLE_SYMBOLS + headerWidth) * n > samples.size) {
+                    return fail("INCOMPLETE", mode)
+                }
+                val header = if (robust) votedBlock(0, 2, ::read) else null
+                val id = if (robust) header?.get(0)?.toInt() else byteAt(0)
+                val length = if (robust) header?.get(1)?.toInt()?.and(255) ?: 0 else byteAt(1)
+                if (id != mode.id || length !in 1..MAX_BODY_BYTES) {
+                    result = fail("BAD_HEADER", mode)
                     position = nextPosition
                     continue
                 }
+                val end = start + mode.symbolCount(length) * n
+                if (end - 0.1 * n > samples.size) return fail("INCOMPLETE", mode)
 
-                val id = byteAt(0)
-                val length = byteAt(1)
-
-                /*
-                 * 프리앰블을 검출한 모드와 헤더의 모드 ID가
-                 * 일치해야 한다.
-                 */
-                if (
-                    id != mode.id ||
-                    length < 1 ||
-                    length > MAX_BODY_BYTES
-                ) {
-                    result = fail(
-                        error = "BAD_HEADER",
-                        mode = mode
-                    )
-
-                    position = nextPosition
-                    continue
-                }
-
-                /*
-                 * 전체 심볼 수:
-                 *
-                 * 프리앰블 16
-                 * 헤더 4
-                 * 본문 2 * length
-                 * CRC 4
-                 *
-                 * 합계 24 + 2 * length
-                 */
-                val end = start +
-                    (
-                        FRAME_OVERHEAD_SYMBOLS +
-                            2 * length
-                        ) * n
-
-                /*
-                 * 웹앱과 동일하게 마지막 심볼 길이의
-                 * 10%까지는 수신 종료 오차로 허용한다.
-                 */
-                if (
-                    end - 0.1 * n >
-                    samples.size
-                ) {
-                    result = fail(
-                        error = "INCOMPLETE",
-                        mode = mode
-                    )
-
-                    position = nextPosition
-                    continue
-                }
-
-                val frame = ByteArray(
-                    length + FRAME_OVERHEAD_BYTES
-                )
-
+                val frame = ByteArray(length + FRAME_OVERHEAD_BYTES)
+                frame[0] = mode.id.toByte()
+                frame[1] = length.toByte()
                 var missing = false
-
-                for (k in frame.indices) {
-                    val value = byteAt(k)
-
-                    if (value < 0) {
-                        missing = true
+                if (robust) {
+                    val payload = votedBlock(headerWidth, length + 2, ::read)
+                    if (payload == null) missing = true else payload.copyInto(frame, 2)
+                } else {
+                    for (k in 2 until frame.size) {
+                        val value = byteAt(k)
+                        if (value < 0) missing = true
+                        frame[k] = value.toByte()
                     }
-
-                    /*
-                     * JavaScript Uint8Array 대입과 동일하게
-                     * 하위 8비트만 저장한다.
-                     */
-                    frame[k] = value.toByte()
                 }
 
                 result = if (missing) {
@@ -838,9 +857,9 @@ object Modem {
     }
 
     /**
-     * Goertzel 알고리즘 기반 16개 주파수 검출기.
+     * Goertzel 알고리즘 기반 모드별 주파수 검출기.
      *
-     * 각 심볼의 중앙 76%만 사용하여
+     * 안정 모드는 33~67%, 기존 모드는 중앙 76%만 사용하여
      * 심볼 전환 구간의 영향을 최소화한다.
      *
      * 모든 에너지와 Goertzel 상태 변수는
@@ -856,9 +875,8 @@ object Modem {
             rate * mode.symbolMs / 1000.0
         ).toInt()
 
-        private val pad: Int = floor(
-            DETECTOR_PAD_RATIO * n
-        ).toInt()
+        private val left = floor(mode.detectStartRatio * n).toInt()
+        private val right = n - floor(mode.detectEndRatio * n).toInt()
 
         /*
          * 각 주파수의 Goertzel 계수는
@@ -885,8 +903,8 @@ object Modem {
         fun tone(
             start: Int
         ): Pair<Int, Double> {
-            val a = start + pad
-            val b = start + n - pad
+            val a = start + left
+            val b = start + right
 
             /*
              * JavaScript에서는 배열 범위 밖의 접근이
@@ -919,10 +937,10 @@ object Modem {
             var peakIndex = -1
 
             /*
-             * 16개 후보 주파수 각각에 대해
+             * 모드별 후보 주파수 각각에 대해
              * Goertzel 알고리즘을 수행한다.
              */
-            for (k in 0 until 16) {
+            for (k in coefficients.indices) {
                 val coefficient = coefficients[k]
 
                 var u = 0.0

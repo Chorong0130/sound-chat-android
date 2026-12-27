@@ -933,17 +933,17 @@ class ModemTest {
 
         // 검출 모드 순서 및 조회 함수 검증.
         assertEquals(
-            2,
+            3,
             ModemModes.ALL.size
         )
 
         assertSame(
-            audible,
+            ModemModes.ROBUST,
             ModemModes.ALL[0]
         )
 
         assertSame(
-            high,
+            audible,
             ModemModes.ALL[1]
         )
 
@@ -957,6 +957,7 @@ class ModemTest {
             ModemModes.byId(2)
         )
 
+        assertSame(high, ModemModes.ALL[2])
         assertNull(ModemModes.byId(0))
         assertNull(ModemModes.byId(9))
 
@@ -1044,7 +1045,7 @@ class ModemTest {
             12, 13, 14, 15
         )
 
-        for (mode in ModemModes.ALL) {
+        for (mode in listOf(audible, high)) {
             val n = Math.round(
                 SAMPLE_RATE * mode.symbolMs / 1000.0
             ).toInt()
@@ -1565,5 +1566,127 @@ class ModemTest {
         }
 
         return padded
+    }
+
+    private val robust = ModemModes.ROBUST
+
+    @Test
+    fun robustProfileAndLayout() {
+        assertSame(robust, ModemModes.byId(3))
+        assertSame(robust, ModemModes.byKey("robust"))
+        assertEquals("1.2 – 4.0 kHz", robust.bandText)
+        assertArrayEquals(IntArray(8) { 1320 + 340 * it }, robust.tones)
+        assertEquals(60, robust.symbolMs)
+        assertEquals(3, robust.bitsPerSymbol)
+        assertEquals(3, robust.maxSyncMisses)
+        assertModemException("SAMPLE_RATE") { Modem.synthesize(intArrayOf(1), robust, 8000) }
+        val header = intArrayOf(0,0,6,0,0,4)
+        val body = intArrayOf(2,0,3,7,7,0,3,0)
+        val sync = intArrayOf(1,6,1,6,1,6,1,6,4,3,2,5,7,0,5,2)
+        assertArrayEquals(sync + header + header + header + body + body + body,
+            Modem.frameToSymbols(Modem.encodeFrame("A", robust), robust))
+        for (size in 1..242) {
+            val bytes = ByteArray(size) { (it * 79 + size).toByte() }
+            assertArrayEquals(bytes, Modem.symbolsToBytes(Modem.bytesToSymbols(bytes)))
+        }
+    }
+
+    @Test
+    fun robustRoundtripAndDuration() {
+        assertEquals(5.46, robust.durationSeconds(5), 1e-9)
+        assertEquals(118.32, robust.durationSeconds(240), 1e-9)
+        for (rate in listOf(48000, 44100)) {
+            for (text in listOf("hello", "안녕하세요", "한글 🎧 abc", "🌊".repeat(60))) {
+                val len = text.toByteArray().size
+                val count = 34 + 3 * kotlin.math.ceil(8.0 * (len + 2) / 3).toInt()
+                val pcm = Modem.encodeTextToSamples(text, robust, rate)
+                assertEquals(count * (rate * 60 / 1000), pcm.size)
+                assertEquals(pcm.size.toDouble() / rate, robust.durationSeconds(len, rate), 1e-9)
+                val result = Modem.decodeSamples(pcm, rate)
+                assertSame(robust, result.mode)
+                assertEquals(text, result.text)
+                assertTrue(result.ok)
+            }
+        }
+    }
+
+    @Test
+    fun robustGuardAndFade() {
+        for (rate in listOf(44100, 48000)) {
+            val n = rate * 60 / 1000
+            val active = n - (0.30 * n).toInt()
+            val pcm = Modem.synthesize(IntArray(8) { it }, robust, rate)
+            for (i in 0..7) {
+                val w = 2 * PI * robust.tones[i] / rate
+                for (j in 0 until active) {
+                    val edge = minOf(1.0, j / (0.09 * active), (active - 1 - j) / (0.09 * active))
+                    val expected = 0.88 * sin(w * j) * (0.5 - 0.5 * cos(PI * edge))
+                    assertEquals(expected.toFloat(), pcm[i * n + j], 1e-7f)
+                }
+                assertEquals(0f, pcm[i*n], 0f)
+                for (j in active - 1 until n) assertEquals(0f, pcm[i*n+j], 0f)
+            }
+        }
+    }
+
+    @Test
+    fun robustEchoAndNoise() {
+        val text = "반사음 test 🌊"
+        for (rate in listOf(44100, 48000)) {
+            val pcm = Modem.encodeTextToSamples(text, robust, rate)
+            val pad = rate * 3 / 10
+            val echo = FloatArray(pcm.size + 2 * pad)
+            pcm.copyInto(echo, pad)
+            for ((ms,gain) in listOf(12 to 0.40f, 20 to 0.30f, 33 to 0.20f, 55 to 0.12f)) {
+                val offset = pad + Math.round(rate * ms / 1000.0).toInt()
+                for (i in pcm.indices) echo[offset+i] += pcm[i] * gain
+            }
+            assertEquals(text, Modem.decodeSamples(echo, rate).text)
+            val rng = Random(42)
+            val noisy = FloatArray(pcm.size) { (pcm[it] * 0.5 + rng.nextGaussian() * 0.05).toFloat() }
+            assertEquals(text, Modem.decodeSamples(noisy, rate).text)
+        }
+    }
+
+    @Test
+    fun robustVoting() {
+        val none = -1 to 0.0
+        val a = 1 to 0.2
+        val b = 2 to 0.9
+        assertEquals(a, Modem.vote(a, b, 1 to 0.3))
+        assertEquals(b, Modem.vote(a, b, 3 to 0.9))
+        assertEquals(b, Modem.vote(none, b, none))
+        assertEquals(none, Modem.vote(none, none, none))
+    }
+
+    @Test
+    fun robustRepairAndChecksum() {
+        val text = "hello"
+        val symbols = Modem.frameToSymbols(Modem.encodeFrame(text, robust), robust)
+        val p = 19
+        fun damaged(vararg indices: Int): ModemResult {
+            val copy = symbols.copyOf()
+            for (i in indices) copy[i] = (copy[i] + 1) % 8
+            return Modem.decodeSamples(Modem.synthesize(copy, robust, 48000))
+        }
+        assertEquals(text, damaged(34).text)
+        assertEquals(text, damaged(34, 35+p).text)
+        assertEquals(text, damaged(34, 35).text)
+        assertEquals(text, damaged(22).text)
+        assertEquals(text, damaged(1, 8, 15).text)
+        val bad = damaged(34, 34+p)
+        assertFalse(bad.ok)
+        assertTrue(bad.crcError)
+        assertEquals("CRC_MISMATCH", bad.error)
+        val pcm = Modem.synthesize(symbols, robust, 48000)
+        for (length in listOf(20, 50)) {
+            assertEquals("INCOMPLETE", Modem.decodeSamples(pcm.copyOf(length*2880)).error)
+        }
+        for (i in 0..2) {
+            val start = (34 + i*p) * 2880
+            pcm.fill(0f, start, start + 2880)
+            val result = Modem.decodeSamples(pcm)
+            if (i < 2) assertEquals(text, result.text) else assertTrue(result.crcError)
+        }
     }
 }

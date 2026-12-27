@@ -33,7 +33,7 @@ data class ChatBubble(
 data class SoundChatUiState(
     val tab: ChatTab = ChatTab.SEND,
     val message: String = "",
-    val modeKey: String = "audible",
+    val modeKey: String = "robust",
     val sending: Boolean = false,
     val sendPercent: Int = 0,
     val sendPhase: String = "",
@@ -50,7 +50,7 @@ data class SoundChatUiState(
 ) {
     val mode: ModemMode
         get() = ModemModes.byKey(modeKey)
-            ?: ModemModes.AUDIBLE
+            ?: ModemModes.ROBUST
 
     val remainingChars: Int
         get() = 60 - message.codePointCount(
