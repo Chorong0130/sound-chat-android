@@ -17,8 +17,8 @@ Sound Chat은 스피커와 마이크를 이용하여 텍스트 메시지를
 | 앱 이름 | Sound Chat |
 | 개발자 | dev._.yoon / 데브윤 |
 | 패키지 | com.suin.soundchat |
-| 버전 | 1.0.0 |
-| versionCode | 1 |
+| 버전 | 1.0.1 |
+| versionCode | 2 |
 | 최소 Android 버전 | Android 8.0 (API 26) |
 | 대상 SDK | API 34 |
 | 컴파일 SDK | API 34 |
@@ -480,7 +480,7 @@ Sound Chat은 단방향 음향 메시지 전송 방식입니다.
 
 ---
 
-**Sound Chat · v1.0.0**
+**Sound Chat · v1.0.1**
 
 소리로 주고받는 텍스트 메시지.
 
